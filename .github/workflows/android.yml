@@ -1,0 +1,45 @@
+name: Build Ryy Motion Android APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install dependencies
+        run: npm install
+      - name: Build web assets
+        run: npm run build
+      - name: Add Android platform if missing
+        run: npx cap add android
+      - name: Pasang ikon aplikasi (jika ada assets/logo.png)
+        if: hashFiles('assets/logo.png') != ''
+        run: npx --yes @capacitor/assets@3.0.5 generate --android
+      - name: Sync Capacitor
+        run: npx cap sync android
+      - name: Izin penyimpanan (Android 10 ke bawah)
+        run: |
+          M=android/app/src/main/AndroidManifest.xml
+          sed -i 's|<application|<application android:requestLegacyExternalStorage="true"|' $M
+          sed -i 's|</manifest>|<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />\n<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />\n</manifest>|' $M
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build debug APK
+        working-directory: android
+        run: ./gradlew assembleDebug
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ryy-motion-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
