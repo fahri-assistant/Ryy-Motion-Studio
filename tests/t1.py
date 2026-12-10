@@ -1,0 +1,22 @@
+from lib import *
+with sync_playwright() as p:
+    t=T(p); t.open()
+    t.imp(['vidA.webm','imgA.png','vidB.webm'])
+    tr=t.tracks(); v1=[x for x in tr if x['id']=='v1'][0]['clips']
+    print(v1)
+    t.check('3 klip masuk Video 1 berurutan',len(v1)==3 and abs(v1[1]['start']-4)<0.2 and abs(v1[2]['start']-7)<0.3)
+    t.check('durasi video terbaca dari metadata',abs(v1[0]['dur']-4)<0.2 and abs(v1[2]['dur']-3)<0.2)
+    t.seek_render(5.5); c=t.px(640,360); b=t.px(40,360)
+    t.check('foto (biru) tampil di tengah t=5.5',near(c,[0,0,255],60),str(c)); t.check('latar di tepi foto',near(b,[8,10,16],20),str(b))
+    t.seek_render(8.5); r=t.px(100,100)
+    t.check('video B (merah) tampil t=8.5',r[0]>150 and r[1]<80,str(r))
+    t.seek_render(1.0); a=t.px(300,200)
+    t.check('video A tampil t=1',sum(a)>30,str(a))
+    # foto ke Video 2 (di depan)
+    t.layer('imgA.png',0)
+    v2=[x for x in t.tracks() if x['id']=='v2'][0]['clips']; t.check('foto masuk Video 2 mulai 0',len(v2)==1 and v2[0]['start']==0,str(v2))
+    t.seek_render(1.0); c=t.px(640,360); side=t.px(200,360)
+    t.check('Video 2 menimpa Video 1 di tengah (biru)',near(c,[0,0,255],60),str(c))
+    t.check('Video 1 tetap terlihat di samping foto',not near(side,[0,0,255],60) and sum(side)>20,str(side))
+    t.pg.screenshot(path='t1.png')
+    t.done()
