@@ -10,6 +10,14 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Ekstrak zip proyek
+        run: |
+          Z=$(ls -1 *.zip 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$Z" ]; then
+            unzip -oq "$Z" -d /tmp/proyek
+            cp -a /tmp/proyek/ryy-motion/. .
+          fi
+          test -f src/main.js || { echo "::error::src/main.js tidak ada. Unggah zip proyek."; exit 1; }
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
@@ -18,14 +26,14 @@ jobs:
         run: npm install
       - name: Build web assets
         run: npm run build
-      - name: Add Android platform if missing
+      - name: Add Android platform
         run: npx cap add android
-      - name: Pasang ikon aplikasi (jika ada assets/logo.png)
+      - name: Pasang ikon aplikasi
         if: hashFiles('assets/logo.png') != ''
         run: npx --yes @capacitor/assets@3.0.5 generate --android
       - name: Sync Capacitor
         run: npx cap sync android
-      - name: Izin penyimpanan (Android 10 ke bawah)
+      - name: Izin penyimpanan
         run: |
           M=android/app/src/main/AndroidManifest.xml
           sed -i 's|<application|<application android:requestLegacyExternalStorage="true"|' $M
