@@ -1,0 +1,6 @@
+{
+  "appId": "com.ryymotion.editor",
+  "appName": "Ryy Motion",
+  "webDir": "dist",
+  "bundledWebRuntime": false
+}
