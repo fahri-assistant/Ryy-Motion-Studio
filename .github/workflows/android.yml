@@ -1,32 +1,95 @@
-name: Build Ryy Motion Android APK
-on: [push, workflow_dispatch]
+name: Build Ryy Motion Native APK (dari zip + ikon)
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Ambil proyek dari zip
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Cari dan ekstrak zip proyek
         run: |
-          n=0
-          DIR=""
-          while IFS= read -r z; do
-            n=$((n+1))
-            unzip -qo "$z" -d "/tmp/z$n"
-            f=$(find "/tmp/z$n" -name settings.gradle.kts | head -n 1)
-            if [ -n "$f" ]; then DIR=$(dirname "$f"); echo "Memakai: $z"; fi
-          done < <(ls -1 *.zip | sort -V)
-          if [ -z "$DIR" ]; then echo "Tidak ada zip proyek native"; exit 1; fi
-          cp -r "$DIR" proyek
-      - uses: actions/setup-java@v4
+          Z=$(ls -1 *.zip 2>/dev/null | sort -V | tail -n 1)
+          if [ -z "$Z" ]; then
+            echo "::error::Tidak ada file .zip di halaman utama repo. Unggah file ryy-motion-native-v4_0_0.zip ke halaman utama repo (bukan ke dalam folder)."
+            exit 1
+          fi
+          echo "Memakai zip: $Z"
+          rm -rf "$RUNNER_TEMP/proyek" && mkdir -p "$RUNNER_TEMP/proyek"
+          unzip -oq "$Z" -d "$RUNNER_TEMP/proyek"
+          S=$(find "$RUNNER_TEMP/proyek" -name settings.gradle -not -path '*/node_modules/*' | head -n 1)
+          if [ -z "$S" ]; then
+            echo "::error::Di dalam $Z tidak ditemukan settings.gradle. Pastikan itu zip proyek native (ryy-motion-native-v4_0_0.zip), bukan zip versi web."
+            exit 1
+          fi
+          D=$(dirname "$S")
+          test -f "$D/app/build.gradle" || { echo "::error::app/build.gradle tidak ada di dalam zip."; exit 1; }
+          test -f "$D/app/ryy-debug.keystore" || { echo "::error::app/ryy-debug.keystore tidak ada di dalam zip."; exit 1; }
+          echo "PROYEK_DIR=$D" >> "$GITHUB_ENV"
+          echo "Folder proyek: $D"
+
+      - name: Pasang ikon aplikasi (jika ada logo.png di halaman utama repo)
+        run: |
+          python3 -c "import PIL" 2>/dev/null || pip install --quiet --break-system-packages pillow || pip install --quiet pillow
+          python3 - <<'PYEOF'
+          import os, sys
+          from PIL import Image
+          proj = os.environ["PROYEK_DIR"]
+          src = "logo.png"
+          if not os.path.exists(src):
+              print("logo.png tidak ada di halaman utama repo: memakai ikon bawaan.")
+              sys.exit(0)
+          im = Image.open(src).convert("RGBA")
+          w, h = im.size
+          if min(w, h) < 192:
+              print("::warning::logo.png terlalu kecil (%dx%d); disarankan minimal 512x512." % (w, h))
+          # persegikan: potong tengah
+          s = min(w, h)
+          im = im.crop(((w - s) // 2, (h - s) // 2, (w - s) // 2 + s, (h - s) // 2 + s))
+          # warna latar = warna sudut logo bila buram, jika transparan pakai warna gelap bawaan
+          r, g, b, a = im.getpixel((2, 2))
+          bg = "#%02X%02X%02X" % (r, g, b) if a > 200 else "#0B0D13"
+          SIZE = 432                      # 108dp @ xxxhdpi
+          inner = int(SIZE * 0.66)        # area aman ikon adaptif
+          fg = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
+          small = im.resize((inner, inner), Image.LANCZOS)
+          fg.paste(small, ((SIZE - inner) // 2, (SIZE - inner) // 2), small)
+          res = os.path.join(proj, "app/src/main/res")
+          os.makedirs(os.path.join(res, "drawable-nodpi"), exist_ok=True)
+          fg.save(os.path.join(res, "drawable-nodpi/ic_fg.png"))
+          old = os.path.join(res, "drawable/ic_fg.xml")
+          if os.path.exists(old):
+              os.remove(old)
+          with open(os.path.join(res, "values/ic_colors.xml"), "w") as f:
+              f.write('<?xml version="1.0" encoding="utf-8"?>\n<resources><color name="ic_bg">%s</color></resources>\n' % bg)
+          with open(os.path.join(res, "mipmap-anydpi-v26/ic_launcher.xml"), "w") as f:
+              f.write('<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n'
+                      '    <background android:drawable="@color/ic_bg" />\n    <foreground android:drawable="@drawable/ic_fg" />\n</adaptive-icon>\n')
+          print("Ikon dipasang dari logo.png (latar %s)." % bg)
+          PYEOF
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
-      - uses: gradle/actions/setup-gradle@v4
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: 8.11.1
-      - name: Build APK
-        run: gradle -p proyek assembleDebug
-      - uses: actions/upload-artifact@v4
+          gradle-version: '8.7'
+
+      - name: Build debug APK
+        working-directory: ${{ env.PROYEK_DIR }}
+        run: gradle --no-daemon assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
         with:
-          name: ryy-motion-apk
-          path: proyek/app/build/outputs/apk/debug/*.apk
+          name: ryy-motion-native-apk
+          path: ${{ env.PROYEK_DIR }}/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
